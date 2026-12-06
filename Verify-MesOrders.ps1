@@ -108,6 +108,12 @@ try {
         Invoke-Api "materials/$materialId" DELETE -Expected 409
         'HTTP 409'
     }
+    Test-Case MAT-07 '物料编码必填' 'HTTP 400' {
+        $invalid = $material.Clone()
+        $invalid.code = ''
+        Invoke-Api materials POST $invalid 400
+        'HTTP 400'
+    }
     Test-Case WO-02 '重复工单号' 'HTTP 409' {
         Invoke-Api orders POST $order 409
         'HTTP 409'
@@ -142,7 +148,36 @@ try {
         if (Invoke-Api orders | Where-Object id -eq $id) { throw '工单仍存在。' }
         'HTTP 204，工单已删除'
     }
+    Test-Case WO-07 '工单号必填' 'HTTP 400' {
+        $invalid = $order.Clone()
+        $invalid.number = ''
+        Invoke-Api orders POST $invalid 400
+        'HTTP 400'
+    }
+    Test-Case WO-08 '拒绝不存在的物料引用' 'HTTP 409，列表中无该工单' {
+        $invalid = $order.Clone()
+        $invalid.number += '-FK'
+        $invalid.materialId = [long]::MaxValue
+        Invoke-Api orders POST $invalid 409
+        if (Invoke-Api orders | Where-Object number -eq $invalid.number) { throw '出现无效关联工单。' }
+        'HTTP 409，无新增工单'
+    }
     $report = @{ requestId = [Guid]::NewGuid(); acceptedQuantity = 4; rejectedQuantity = 1; line = '组装一线'; operatorName = '自动验收' }
+    Test-Case REP-01 '报工数量不能为负数' 'HTTP 400，未新增明细' {
+        $invalid = $report.Clone()
+        $invalid.acceptedQuantity = -1
+        Invoke-Api "orders/$orderId/reports" POST $invalid 400
+        if (@(Invoke-Api "orders/$orderId/reports").Count -ne 0) { throw '出现无效报工。' }
+        'HTTP 400，无新增明细'
+    }
+    Test-Case REP-02 '合格数与不合格数不能同时为 0' 'HTTP 400，工单仍为发放' {
+        $invalid = $report.Clone()
+        $invalid.acceptedQuantity = 0
+        $invalid.rejectedQuantity = 0
+        Invoke-Api "orders/$orderId/reports" POST $invalid 400
+        if ((Invoke-Api orders | Where-Object id -eq $orderId).status -ne 0) { throw '无效报工改变了工单状态。' }
+        'HTTP 400，发放状态未变'
+    }
     Test-Case E2E-01 '首次报工推进状态' '生产中，累计合格 4、累计不合格 1' {
         Invoke-Api "orders/$orderId/reports" POST $report 204
         $current = Invoke-Api orders | Where-Object id -eq $orderId
