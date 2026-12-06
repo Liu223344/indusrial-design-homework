@@ -51,6 +51,14 @@ BEGIN CATCH
 END CATCH;
 
 DECLARE @First uniqueidentifier = NEWID(), @Second uniqueidentifier = NEWID(), @Rejected uniqueidentifier = NEWID();
+BEGIN TRY
+    EXEC mes_exam.RecordProduction @Order, '00000000-0000-0000-0000-000000000000', 1, 0, N'组装一线', N'验收员';
+    THROW 51110, N'未拒绝空报工请求编号。', 1;
+END TRY
+BEGIN CATCH
+    IF ERROR_NUMBER() <> 51008 THROW;
+END CATCH
+
 EXEC mes_exam.RecordProduction @Order, @First, 4, 1, N'组装一线', N'验收员';
 EXEC mes_exam.RecordProduction @Order, @First, 4, 1, N'组装一线', N'验收员';
 IF NOT EXISTS (

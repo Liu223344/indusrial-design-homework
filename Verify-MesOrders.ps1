@@ -92,6 +92,14 @@ try {
         if (Invoke-Api materials | Where-Object id -eq $id) { throw '物料仍存在。' }
         'HTTP 204，物料已删除'
     }
+    Test-Case MAT-08 '拒绝非法物料单位' 'HTTP 400，列表中无该物料' {
+        $invalid = $material.Clone()
+        $invalid.code += '-UNIT'
+        $invalid.unit = '箱'
+        Invoke-Api materials POST $invalid 400
+        if (Invoke-Api materials | Where-Object code -eq $invalid.code) { throw '出现非法单位物料。' }
+        'HTTP 400，无新增物料'
+    }
 
     $order = @{
         number = "WO-$tag"; materialId = $materialId; workshop = '组装车间'; plannedQuantity = 10
@@ -162,6 +170,14 @@ try {
         if (Invoke-Api orders | Where-Object number -eq $invalid.number) { throw '出现无效关联工单。' }
         'HTTP 409，无新增工单'
     }
+    Test-Case WO-09 '拒绝非法车间' 'HTTP 400，列表中无该工单' {
+        $invalid = $order.Clone()
+        $invalid.number += '-WORKSHOP'
+        $invalid.workshop = '不存在车间'
+        Invoke-Api orders POST $invalid 400
+        if (Invoke-Api orders | Where-Object number -eq $invalid.number) { throw '出现非法车间工单。' }
+        'HTTP 400，无新增工单'
+    }
     $report = @{ requestId = [Guid]::NewGuid(); acceptedQuantity = 4; rejectedQuantity = 1; line = '组装一线'; operatorName = '自动验收' }
     Test-Case REP-01 '报工数量不能为负数' 'HTTP 400，未新增明细' {
         $invalid = $report.Clone()
@@ -177,6 +193,19 @@ try {
         Invoke-Api "orders/$orderId/reports" POST $invalid 400
         if ((Invoke-Api orders | Where-Object id -eq $orderId).status -ne 0) { throw '无效报工改变了工单状态。' }
         'HTTP 400，发放状态未变'
+    }
+    Test-Case REP-03 '空的报工请求编号' 'HTTP 400，未新增明细' {
+        $invalid = $report.Clone()
+        $invalid.requestId = [Guid]::Empty
+        Invoke-Api "orders/$orderId/reports" POST $invalid 400
+        if (@(Invoke-Api "orders/$orderId/reports").Count -ne 0) { throw '出现空请求编号报工。' }
+        'HTTP 400，无新增明细'
+    }
+    Test-Case REP-04 '缺少报工请求编号' 'HTTP 400，未新增明细' {
+        $invalid = @{ acceptedQuantity = 1; rejectedQuantity = 0; line = '组装一线'; operatorName = '自动验收' }
+        Invoke-Api "orders/$orderId/reports" POST $invalid 400
+        if (@(Invoke-Api "orders/$orderId/reports").Count -ne 0) { throw '出现缺少请求编号报工。' }
+        'HTTP 400，无新增明细'
     }
     Test-Case E2E-01 '首次报工推进状态' '生产中，累计合格 4、累计不合格 1' {
         Invoke-Api "orders/$orderId/reports" POST $report 204

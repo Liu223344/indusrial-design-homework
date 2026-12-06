@@ -17,6 +17,16 @@ namespace WebClient.MesOrders
     [Route("mes-orders/api")]
     public sealed class MesOrdersController : Controller
     {
+        private static readonly HashSet<string> AllowedUnits = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "个", "台", "米", "PCS", "KG"
+        };
+
+        private static readonly HashSet<string> AllowedWorkshops = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "机加工车间", "组装车间", "SMT车间"
+        };
+
         [HttpGet("materials")]
         public Task<List<Dictionary<string, object>>> Materials(CancellationToken cancellationToken) =>
             Query("SELECT Id, Code, Name, Specification, Unit FROM mes_exam.Material ORDER BY Code", cancellationToken);
@@ -66,6 +76,9 @@ namespace WebClient.MesOrders
         [HttpPost("orders/{id:long}/reports")]
         public async Task<IActionResult> RecordReport(long id, ReportInput input, CancellationToken cancellationToken)
         {
+            if (input.RequestId == Guid.Empty)
+                return BadRequest(new { message = "报工请求编号不能为空。" });
+
             using var connection = OpenConnection();
             using var command = new SqlCommand("mes_exam.RecordProduction", connection)
             {
@@ -109,6 +122,9 @@ namespace WebClient.MesOrders
 
         private Task<IActionResult> SaveMaterial(long? id, MaterialInput input, CancellationToken cancellationToken)
         {
+            if (!AllowedUnits.Contains(input.Unit?.Trim() ?? string.Empty))
+                return Task.FromResult<IActionResult>(BadRequest(new { message = "单位必须是：个、台、米、PCS、KG。" }));
+
             const string insert = "INSERT mes_exam.Material (Code, Name, Specification, Unit) VALUES (@code,@name,@spec,@unit)";
             const string update = "UPDATE mes_exam.Material SET Code=@code,Name=@name,Specification=@spec,Unit=@unit WHERE Id=@id";
             return Change(id.HasValue ? update : insert, cancellationToken,
@@ -118,6 +134,9 @@ namespace WebClient.MesOrders
 
         private Task<IActionResult> SaveOrder(long? id, OrderInput input, CancellationToken cancellationToken)
         {
+            if (!AllowedWorkshops.Contains(input.Workshop?.Trim() ?? string.Empty))
+                return Task.FromResult<IActionResult>(BadRequest(new { message = "车间必须是：机加工车间、组装车间、SMT车间。" }));
+
             if (input.PlannedEnd <= input.PlannedStart)
                 return Task.FromResult<IActionResult>(BadRequest(new { message = "计划结束时间必须晚于计划开始时间。" }));
 
@@ -190,7 +209,7 @@ namespace WebClient.MesOrders
 
         private static bool IsBusinessError(SqlException error) =>
             error.Number == 547 || error.Number == 2601 || error.Number == 2627
-            || (error.Number >= 51001 && error.Number <= 51007);
+            || (error.Number >= 51001 && error.Number <= 51008);
 
         private IActionResult BusinessError(SqlException error)
         {

@@ -87,7 +87,10 @@ BEGIN
 
     SET @Line = LTRIM(RTRIM(@Line));
     SET @OperatorName = LTRIM(RTRIM(@OperatorName));
-    IF @RequestId IS NULL OR @AcceptedQuantity IS NULL OR @RejectedQuantity IS NULL
+    IF @RequestId IS NULL OR @RequestId = '00000000-0000-0000-0000-000000000000'
+        THROW 51008, N'报工请求编号不能为空。', 1;
+
+    IF @AcceptedQuantity IS NULL OR @RejectedQuantity IS NULL
         OR @AcceptedQuantity < 0 OR @RejectedQuantity < 0
         OR (@AcceptedQuantity = 0 AND @RejectedQuantity = 0)
         THROW 51001, N'合格数和不合格数均不得小于 0，且至少有一项大于 0。', 1;
