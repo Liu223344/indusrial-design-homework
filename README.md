@@ -1,5 +1,7 @@
 # MES 工业软件实训任务 README
 
+接手修改从 [接力说明](handoff/README.md) 开始。Word、Excel、PPT、演示视频、源码压缩包和可转发接力包都在 [handoff](handoff)。
+
 ## 运行课程项目
 
 本仓库提供物料、工单和报工功能源码。安装脚本将课程模块加入老师提供的 SMOM.Exam.V10.1 WebClient 项目，并在 SQL Server LocalDB 中初始化独立的业务库。需提前解压课程工程并按课程说明配置宿主。仓库中的课程模块页面使用本机演示入口，业务 API 只接受本机访问。平台首页继续使用课程工程自己的账号配置。
