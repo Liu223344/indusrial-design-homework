@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MES 订单管理</title>
+<style>
+:root{font-family:"Microsoft YaHei",sans-serif;color:#112537;background:#eef3f7}
+*{box-sizing:border-box}
+body{margin:0}
+header{background:#102a3b;color:white;padding:1.4rem max(1rem,calc((100vw - 1200px)/2))}
+header h1{margin:0;font-size:1.65rem}
+main{max-width:1232px;padding:1rem;margin:auto}
+section{background:white;border:1px solid #d3e0e7;border-radius:10px;padding:1.2rem;margin-bottom:1rem}
+h2{font-size:1.2rem;margin-top:0}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.75rem;align-items:end}
+label{display:grid;gap:.3rem;color:#304758;font-size:.88rem}
+input,select,button{font:inherit;border-radius:5px;padding:.55rem .65rem;border:1px solid #a9beca;background:white;color:inherit}
+input,select{width:100%}
+button{cursor:pointer;white-space:nowrap}
+button[type=submit]{background:#006b67;border-color:#006b67;color:white;font-weight:bold}
+button:hover{filter:brightness(.94)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #006b67;outline-offset:2px}
+.scroll{overflow:auto;margin-top:.9rem}
+table{border-collapse:collapse;width:100%;font-size:.88rem;text-align:left}
+th,td{padding:.6rem .55rem;border-bottom:1px solid #e9eff2;white-space:nowrap}
+th{background:#edf5f7;color:#27495c}
+td button+button{margin-left:.35rem}
+#notice{padding:.65rem .8rem;background:#e2f2ef;color:#175650;border-radius:5px}
+#notice.error{background:#ffebe7;color:#8d2319}
+[hidden]{display:none}
+</style>
+</head>
+<body>
+<header><h1>MES 订单管理</h1></header>
+<main>
+<p id="notice" role="status" hidden></p>
+<section aria-labelledby="materials-title">
+<h2 id="materials-title">物料管理</h2>
+<form id="material-form">
+<label>物料编码<input name="code" maxlength="50" required></label>
+<label>物料名称<input name="name" maxlength="100" required></label>
+<label>规格型号<input name="specification" maxlength="100"></label>
+<label>单位<select name="unit"><option>个</option><option>台</option><option>米</option><option>PCS</option><option>KG</option></select></label>
+<button type="submit">新增物料</button><button type="reset" hidden>取消修改</button>
+</form>
+<div class="scroll"><table>
+<thead><tr><th>编码</th><th>名称</th><th>规格</th><th>单位</th><th>操作</th></tr></thead>
+<tbody id="materials"></tbody>
+</table></div>
+</section>
+<section aria-labelledby="orders-title">
+<h2 id="orders-title">工单管理</h2>
+<form id="order-form">
+<label>工单号<input name="number" maxlength="50" required></label>
+<label>产品<select name="materialId" required></select></label>
+<label>车间<select name="workshop"><option>机加工车间</option><option>组装车间</option><option>SMT车间</option></select></label>
+<label>计划数量<input name="plannedQuantity" type="number" min="1" max="2147483647" required></label>
+<label>计划开始<input name="plannedStart" type="datetime-local" required></label>
+<label>计划结束<input name="plannedEnd" type="datetime-local" required></label>
+<button type="submit">新增工单</button><button type="reset" hidden>取消修改</button>
+</form>
+<div class="scroll"><table>
+<thead><tr><th>工单号</th><th>产品</th><th>车间</th><th>状态</th><th>计划</th><th>完工</th><th>不合格</th><th>计划开始</th><th>计划结束</th><th>操作</th></tr></thead>
+<tbody id="orders"></tbody>
+</table></div>
+</section>
+<section id="report-section" aria-labelledby="report-title" hidden>
+<h2 id="report-title">报工记录</h2>
+<form id="report-form">
+<label>合格数量<input name="acceptedQuantity" type="number" min="0" max="2147483647" required value="0"></label>
+<label>不合格数量<input name="rejectedQuantity" type="number" min="0" max="2147483647" required value="0"></label>
+<label>产线<input name="line" maxlength="50" required></label>
+<label>报工人<input name="operatorName" maxlength="100" required></label>
+<button type="submit">确认报工</button>
+</form>
+<div class="scroll"><table>
+<thead><tr><th>合格</th><th>不合格</th><th>产线</th><th>报工人</th><th>报工时间（UTC）</th></tr></thead>
+<tbody id="reports"></tbody>
+</table></div>
+</section>
+</main>
+<script>
+"use strict";
+const find = id => document.getElementById(id);
+const materialForm = find("material-form");
+const orderForm = find("order-form");
+const reportForm = find("report-form");
+const states = ["发放", "生产中", "完工", "关闭"];
+let selectedOrder = null;
+let previousReport = null;
+
+async function request(path, method = "GET", data) {
+    const options = { method, headers: { "X-Mes-Orders": "1" } };
+    if (data) {
+        options.headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(data);
+    }
+    const response = await fetch("api/" + path, options);
+    if (response.status === 204) return;
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.message || "请求失败，请检查输入或刷新页面。");
+    return result;
+}
+
+function message(value, error = false) {
+    const notice = find("notice");
+    notice.textContent = value;
+    notice.classList.toggle("error", error);
+    notice.hidden = false;
+}
+
+async function run(action, button) {
+    if (button) button.disabled = true;
+    try { await action(); }
+    catch (error) { message(error.message, true); }
+    finally { if (button) button.disabled = false; }
+}
+
+function tableRow(body, values) {
+    const row = body.insertRow();
+    for (const value of values) row.insertCell().textContent = value ?? "";
+    return row;
+}
+
+function action(cell, label, callback) {
+    const button = document.createElement("button");
+    button.textContent = label;
+    button.onclick = () => run(callback, button);
+    cell.append(button);
+}
+
+function changeMode(form, row, addLabel, editLabel) {
+    form.dataset.id = row ? row.id : "";
+    form.querySelector("[type=submit]").textContent = row ? editLabel : addLabel;
+    form.querySelector("[type=reset]").hidden = !row;
+    if (!row) return;
+    for (const input of form.elements) {
+        if (!input.name) continue;
+        const value = row[input.name] ?? "";
+        input.value = input.type === "datetime-local" ? value.slice(0, 16) : value;
+    }
+    form.querySelector("input").focus();
+}
+
+function deleteRecord(path, label) {
+    return async () => {
+        if (!confirm("确认删除 " + label + "？")) return;
+        await request(path, "DELETE");
+        await refresh();
+        message("已删除。");
+    };
+}
+
+async function refresh() {
+    const [materials, orders] = await Promise.all([request("materials"), request("orders")]);
+    const materialBody = find("materials");
+    const select = orderForm.elements.materialId;
+    const selection = select.value;
+    materialBody.replaceChildren();
+    select.replaceChildren(new Option("选择物料", ""));
+    for (const item of materials) {
+        select.append(new Option(item.code + " · " + item.name, item.id));
+        const row = tableRow(materialBody, [item.code, item.name, item.specification, item.unit]);
+        const cell = row.insertCell();
+        action(cell, "编辑", () => changeMode(materialForm, item, "新增物料", "保存物料"));
+        action(cell, "删除", deleteRecord("materials/" + item.id, item.code));
+    }
+    select.value = selection;
+    const orderBody = find("orders");
+    orderBody.replaceChildren();
+    for (const item of orders) {
+        const row = tableRow(orderBody, [item.number, item.materialCode, item.workshop, states[item.status],
+            item.plannedQuantity, item.completedQuantity, item.rejectedQuantity,
+            displayTime(item.plannedStart), displayTime(item.plannedEnd)]);
+        const cell = row.insertCell();
+        if (item.status === 0) {
+            action(cell, "编辑", () => changeMode(orderForm, item, "新增工单", "保存工单"));
+            action(cell, "删除", deleteRecord("orders/" + item.id, item.number));
+        }
+        action(cell, item.status < 2 ? "报工" : "查看报工", () => showReports(item));
+        if (item.status === 2) action(cell, "关闭工单", async () => {
+            if (!confirm("确认关闭 " + item.number + "？")) return;
+            await request("orders/" + item.id + "/close", "POST");
+            await refresh();
+            message("工单已关闭。");
+        });
+    }
+    const current = selectedOrder && orders.find(item => item.id === selectedOrder.id);
+    if (current) await showReports(current);
+    else find("report-section").hidden = true;
+}
+
+function displayTime(value) {
+    return value ? value.slice(0, 16).replace("T", " ") : "";
+}
+
+async function showReports(item) {
+    const reports = await request("orders/" + item.id + "/reports");
+    if (!selectedOrder || selectedOrder.id !== item.id) {
+        reportForm.reset();
+        previousReport = null;
+    }
+    selectedOrder = item;
+    find("report-title").textContent = "报工记录 · " + item.number;
+    find("report-section").hidden = false;
+    reportForm.hidden = item.status >= 2;
+    const body = find("reports");
+    body.replaceChildren();
+    for (const report of reports) tableRow(body, [report.acceptedQuantity, report.rejectedQuantity,
+        report.line, report.operatorName, displayTime(report.reportedAt)]);
+}
+
+function setupForm(form, path, addLabel, editLabel, numericFields) {
+    form.onreset = () => changeMode(form, null, addLabel, editLabel);
+    form.onsubmit = event => {
+        event.preventDefault();
+        run(async () => {
+            const data = Object.fromEntries(new FormData(form));
+            for (const field of numericFields) data[field] = Number(data[field]);
+            const id = form.dataset.id;
+            await request(id ? path + "/" + id : path, id ? "PUT" : "POST", data);
+            form.reset();
+            await refresh();
+            message("已保存。");
+        }, event.submitter);
+    };
+}
+
+setupForm(materialForm, "materials", "新增物料", "保存物料", []);
+setupForm(orderForm, "orders", "新增工单", "保存工单", ["materialId", "plannedQuantity"]);
+reportForm.onsubmit = event => {
+    event.preventDefault();
+    run(async () => {
+        const data = Object.fromEntries(new FormData(reportForm));
+        data.acceptedQuantity = Number(data.acceptedQuantity);
+        data.rejectedQuantity = Number(data.rejectedQuantity);
+        const path = "orders/" + selectedOrder.id + "/reports";
+        const fields = JSON.stringify(data);
+        if (!previousReport || previousReport.path !== path || previousReport.fields !== fields)
+            previousReport = { path, fields, requestId: crypto.randomUUID() };
+        await request(path, "POST", { ...data, requestId: previousReport.requestId });
+        previousReport = null;
+        reportForm.reset();
+        await refresh();
+        message("已记录报工。");
+    }, event.submitter);
+};
+
+run(refresh);
+</script>
+</body>
+</html>

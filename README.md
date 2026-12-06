@@ -1,5 +1,20 @@
 # MES 工业软件实训任务 README
 
+## 运行课程项目
+
+本仓库提供物料、工单和报工功能源码。安装脚本将课程模块加入老师提供的 SMOM.Exam.V10.1 WebClient 项目，并在 SQL Server LocalDB 中初始化独立的业务库。需提前解压课程工程并按课程说明配置宿主。仓库中的课程模块页面使用本机演示入口，业务 API 只接受本机访问。平台首页继续使用课程工程自己的账号配置。
+
+在 Windows PowerShell 7 中，进入仓库后执行：
+
+```powershell
+./Install-MesOrders.ps1 -SmomRoot 'D:/industry_design/SMOM.Exam.V10.1'
+$env:MES_ORDERS_CONNECTION = 'Server=(localdb)\MSSQLLocalDB;Database=MES_Orders_Training;Integrated Security=True;Encrypt=False'
+```
+
+在同一环境变量配置下，按课程手册启动 `SIE.WebApiHost` 和 `WebClient`。在网页宿主端口为 8090 时，打开 `http://localhost:8090/mes-orders/index.html`。安装脚本会更新指定的 SMOM 工程目录，建议给每位开发者留一份本地工程副本。
+
+验收时可用 `./Verify-MesOrders.ps1 -ResultPath ./mes-test-results.json` 运行接口用例。脚本会在业务库创建带独立编号的验收数据，演示前可另建一套业务库。数据库层的独立验收脚本为 `database/verify_mes_orders.sql`。
+
 ## 项目目标
 
 基于课程提供的 SMOM 起始工程、C#/.NET 和 SQL Server，完成 MES 订单管理的物料与工单模块。五位组员各负责一个 AI Agent，共用一个仓库和一台 Windows 构建机。使用 macOS 的组员负责测试 Agent，通过仓库和构建日志跟进，构建、数据库初始化及依赖 Windows 环境的测试在 Windows 上执行。
